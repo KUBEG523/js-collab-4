@@ -1,112 +1,27 @@
-import { lockoutimport } from "./lockout.js";
+import { zablokujPodczas } from "./lockout.js";
 import { eksportujJSON } from "./export.js";
+import { walidujJSON } from "./import/walidacja.js";
+import { zatwierdzImport } from "./import/zatwierdzenie.js";
 
+const SCIEZKA_HTTP_JSON = "./HTTP_JSON.json";
 
-export async function pobierzdane() {
-  const http_response = await fetch("./HTTP_JSON.json", { cache: "no-store" });
+export const pobierzDaneHTTP = async () => {
+  const odpowiedz = await fetch(SCIEZKA_HTTP_JSON, { cache: "no-store" });
 
-  if (!http_response.ok) {
-    throw new Error("blad pobierania JSON");
-  }
-  return http_response.json();
-}
-
-export function JsonCheck(dane)
- {
-  if (!Array.isArray(dane)) 
-    {
-    throw new Error("JSON ma bledny format.");
+  if (!odpowiedz.ok) {
+    throw new Error(`Błąd pobierania JSON (HTTP ${odpowiedz.status}).`);
   }
 
-  const idstatus = new Set();
-  const tytuly = new Set();
+  return odpowiedz.json();
+};
 
-  return dane.map((rekord, i) => 
-    {
+export const eksportujHTTP = async (zgloszenia) => {
+  const dane = walidujJSON(zgloszenia);
 
-    const zgloszenie = `zgloszenie nr ${i + 1}`;
-
-    if (rekord === null || typeof rekord !== "object" || Array.isArray(rekord)) 
-      {
-      throw new Error(`${zgloszenie} nie jest obiektem`);
-    }
-
-    const { id, tytul, opis, priorytet, status } = rekord;
-
-    if (!Number.isSafeInteger(id) || id < 1 || idstatus.has(id)) 
-    {
-      throw new Error(`${zgloszenie} - blad ID -> zla wartosc lub juz takie jest`);
-    }
-
-    const tytultrim = typeof tytul === "string" ? tytul.trim() : "";
-
-    if (tytultrim.length < 10 || tytultrim.length > 100) {
-      throw new Error(`${zgloszenie} - tytul ma za duzo znakow`);
-    }
-
-    if (tytuly.has(tytultrim.toLowerCase())) {
-      throw new Error(`${zgloszenie} - sa 2 zgloszenia z tym samym tytulem.`);
-    }
-
-    const opistrim = typeof opis === "string" ? opis.trim() : "";
-
-    if (typeof opis !== "string" || opis.length > 255) {
-      throw new Error(`${zgloszenie} - albo brak opisu albo za dlugi opis`);
-    }
-
-    if (!["low", "medium", "high"].includes(priorytet)) {
-      throw new Error(`${zgloszenie} - bledny priorytet`);
-    }
-
-    if (!["new", "doing", "done"].includes(status)) {
-      throw new Error(`${zgloszenie} - bledny status`);
-    }
-
-    idstatus.add(id);
-    tytuly.add(tytultrim.toLowerCase());
-
-    return { id, tytul: tytultrim, opis: opistrim, priorytet, status };
-  });
-}
-
-function zastapListehttp(noweZgloszenia) {
-  return window.ustawZgloszenia(noweZgloszenia);
-}
-// zasadniczo najwazniejsze czyli import :3
-
-export function importFrom(wczytaj) {
-  return lockoutimport(async () => {
-    if (!window.confirm("czy zastapic liste :3")) {
-      return;
-    }
-
-    try {
-      const dane = await wczytaj();
-      const noweZgloszenia = JsonCheck(dane);
-      await zastapListehttp(noweZgloszenia);
-    } catch (blad) {
-      const powod = blad instanceof SyntaxError ? "Odebrane dane nie są poprawnym JSON-em.": blad.message;
-
-      alert("Błąd importu. " + powod);
-    }
-  });
-}
-
-document.getElementById("import_btn-HTTP").addEventListener("click", () => {
-  importFrom(pobierzdane);
-});
-
-// eskport 
-
-export async function exporthttp() 
-{
   if (typeof window.showSaveFilePicker !== "function") {
-  eksportujJSON("HTTP_JSON.json");
-  return;
-}
-
-const dane = JsonCheck(window.zgloszenia);
-  const tekst = JSON.stringify(dane, null, 2);
+    eksportujJSON(dane, "HTTP_JSON.json");
+    return;
+  }
 
   const plik = await window.showSaveFilePicker({
     suggestedName: "HTTP_JSON.json",
@@ -119,21 +34,46 @@ const dane = JsonCheck(window.zgloszenia);
   });
 
   const zapis = await plik.createWritable();
-  await zapis.write(tekst);
-  await zapis.close();
-}
+  try {
+    await zapis.write(JSON.stringify(dane, null, 2));
+  } finally {
+    await zapis.close();
+  }
+};
 
-document.getElementById("export_btn-HTTP").addEventListener("click", () => {
-  lockoutimport(async () => {
-    try {
-      await exporthttp();
-      alert("zapisano JSON :3");
-    } catch (blad) {
-      if (blad.name === "AbortError") {
-        return;
+export const inicjalizujHttp = ({ pobierzZgloszenia, ustawZgloszenia }) => {
+  document.getElementById("import_btn-HTTP").addEventListener("click", () => {
+    zablokujPodczas(async () => {
+      try {
+        const dane = await pobierzDaneHTTP();
+        const zapisano = await zatwierdzImport(dane, ustawZgloszenia);
+
+        if (zapisano) {
+          alert("Import HTTP zakończony pomyślnie.");
+        }
+      } catch (blad) {
+        const powod =
+          blad instanceof SyntaxError
+            ? "Odebrane dane nie są poprawnym JSON-em."
+            : blad.message;
+
+        alert(`Błąd importu. ${powod}`);
       }
-
-      alert("Błąd eksportu. " + blad.message);
-    }
+    });
   });
-});
+
+  document.getElementById("export_btn-HTTP").addEventListener("click", () => {
+    zablokujPodczas(async () => {
+      try {
+        await eksportujHTTP(pobierzZgloszenia());
+        alert("Zapisano plik JSON.");
+      } catch (blad) {
+        if (blad.name === "AbortError") {
+          return;
+        }
+
+        alert(`Błąd eksportu. ${blad.message}`);
+      }
+    });
+  });
+};

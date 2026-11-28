@@ -1,9 +1,7 @@
-
-export async function lockoutimport(operacja)
- {
+export const zablokujPodczas = async (operacja) => {
   const main = document.querySelector("main");
 
-  if (main.inert) return;
+  if (!main || main.inert) return;
 
   main.inert = true;
 
@@ -12,4 +10,4 @@ export async function lockoutimport(operacja)
   } finally {
     main.inert = false;
   }
-}
+};
