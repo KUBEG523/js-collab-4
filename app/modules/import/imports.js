@@ -1,30 +1,19 @@
-import { blokujInterfejs } from "./blokada.js";
+import { zablokujPodczas } from "../lockout.js";
 import { zatwierdzImport } from "./zatwierdzenie.js";
 
-export const inicjalizujImport = () => {
-
+export const inicjalizujImport = ({ ustawZgloszenia }) => {
   const ukrytyInputPliku = document.createElement("input");
-
   ukrytyInputPliku.type = "file";
   ukrytyInputPliku.accept = ".json,application/json";
   ukrytyInputPliku.style.display = "none";
-
   document.body.appendChild(ukrytyInputPliku);
 
-  let czyImportowanie = false;
-
   document.getElementById("import_btn-JS").addEventListener("click", () => {
-
-    if (czyImportowanie) return;
-
     ukrytyInputPliku.click();
-
   });
 
-  ukrytyInputPliku.addEventListener("change", (event) => {
-
-    const plik = event.target.files[0];
-
+  ukrytyInputPliku.addEventListener("change", () => {
+    const plik = ukrytyInputPliku.files[0];
     if (!plik) return;
 
     if (!plik.name.toLowerCase().endsWith(".json")) {
@@ -33,54 +22,25 @@ export const inicjalizujImport = () => {
       return;
     }
 
-    if (czyImportowanie) return;
-
-    czyImportowanie = true;
-    blokujInterfejs(true);
-
-    const reader = new FileReader();
-
-    reader.onload = async (e) => {
-
+    zablokujPodczas(async () => {
       try {
+        const tekst = await plik.text();
+        const dane = JSON.parse(tekst);
+        const zapisano = await zatwierdzImport(dane, ustawZgloszenia);
 
-        const dane = JSON.parse(e.target.result);
-
-       const wynik = await zatwierdzImport(dane);
-
-        if (wynik) {
-          alert("Import JSON zakończony pomyślnie!");
+        if (zapisano) {
+          alert("Import JSON zakończony pomyślnie.");
         }
+      } catch (blad) {
+        const powod =
+          blad instanceof SyntaxError
+            ? "Wybrany plik nie jest poprawnym JSON-em."
+            : blad.message;
 
-      } catch (err) {
-
-        console.error("Błąd importu JSON:", err);
-        alert("Błąd importu JSON: " + err.message);
-
+        alert(`Błąd importu JSON: ${powod}`);
       } finally {
-
         ukrytyInputPliku.value = "";
-        czyImportowanie = false;
-        blokujInterfejs(false);
-
       }
-
-    };
-
-    reader.onerror = () => {
-
-      alert("Nie udało się odczytać pliku.");
-
-      ukrytyInputPliku.value = "";
-      czyImportowanie = false;
-      blokujInterfejs(false);
-
-    };
-
-    reader.readAsText(plik, "UTF-8");
-
+    });
   });
-
 };
-
-inicjalizujImport();

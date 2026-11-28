@@ -1,251 +1,198 @@
 import Storage from "./modules/localstorage.js";
+import { inicjalizujExport } from "./modules/export.js";
+import { inicjalizujHttp } from "./modules/http.js";
+import { inicjalizujImport } from "./modules/import/imports.js";
 
-const lista = document.getElementById("list-zgloszenia");
-
-
-let zgloszenia = Storage.pobierz();
-let tablicaID = Storage.pobierzID();
-
-// zabezpieczenie przed powtórzeniem ID
-if (zgloszenia.length > 0) {
-  const maxID = zgloszenia.reduce((max, z) => Math.max(max, z.id), 0);
-  if (tablicaID <= maxID) {
-    tablicaID = maxID + 1;
-  }
-}
-
-let aktywneLiczba = 0;
-
-let statusFiltra = "all";
-let priorytetFiltra = "all";
-
-const statusOpcje = [
+const STATUS_OPCJE = [
   { value: "new", tekst: "Nowe" },
   { value: "doing", tekst: "W trakcie" },
   { value: "done", tekst: "Zrobione" }
 ];
 
-// tworzenie elementu zgłoszenia
-function utworzElement(zgloszenie) {
-  const noweZgloszenie = document.createElement("li");
+const lista = document.getElementById("list-zgloszenia");
+const licznikWszystkich = document.getElementById("all_ctr-zgloszenia-js");
+const licznikAktywnych = document.getElementById("active_ctr-zgloszenia-js");
+const formularzDodawania = document.getElementById("form-zgloszenia-JS");
+const poleTytul = document.getElementById("form-title");
+const poleOpis = document.getElementById("form-description");
+const polePriorytet = document.getElementById("form-priority");
+const formularzFiltrow = document.getElementById("filter-zgloszenia");
+const filtrStatusSelect = document.getElementById("filter-status");
+const filtrPriorytetSelect = document.getElementById("filter-priority");
 
-  noweZgloszenie.dataset.id = zgloszenie.id;
-  noweZgloszenie.classList.add("list-element-li");
+const obliczNastepneID = (listaZgloszen, proponowaneID = 1) => {
+  const maxID = listaZgloszen.reduce((max, z) => Math.max(max, z.id), 0);
+  const bazoweID = Number.isSafeInteger(proponowaneID) && proponowaneID > 0 ? proponowaneID : 1;
+  return Math.max(bazoweID, maxID + 1);
+};
 
-  noweZgloszenie.textContent =
-    "Tytuł: " + zgloszenie.tytul +
-    ". Opis: " + zgloszenie.opis +
-    " | Priorytet: " + zgloszenie.priorytet + " ";
+let zgloszenia = Storage.pobierz();
+let nastepneID = obliczNastepneID(zgloszenia, Storage.pobierzID());
+let filtrStatus = "all";
+let filtrPriorytet = "all";
 
-  // select statusu
-  const status = document.createElement("select");
+const aktualizujLiczniki = () => {
+  const aktywne = zgloszenia.filter(
+    (z) => z.status === "new" || z.status === "doing"
+  ).length;
 
-  status.setAttribute(
-    "aria-label",
-    "Status zgłoszenia " + zgloszenie.id
-  );
+  licznikWszystkich.textContent = String(zgloszenia.length);
+  licznikAktywnych.textContent = String(aktywne);
+};
 
-  status.value = zgloszenie.status;
-
-  status.addEventListener("change", function () {
-    zgloszenie.status = status.value;
-
-    Storage.zmienStatus(zgloszenie.id, status.value);
-    liczbaZgloszen();
-  });
-
-  statusOpcje.forEach(opcja => {
-    const opt = document.createElement("option");
-
-    opt.value = opcja.value;
-    opt.textContent = opcja.tekst;
-
-    status.appendChild(opt);
-  });
-
-  // ustawienie aktualnego statusu
-  status.value = zgloszenie.status;
-
-  // przycisk usuwania
-  const btnDelete = document.createElement("button");
-
-  btnDelete.type = "button";
-  btnDelete.textContent = "Usuń";
-
-  btnDelete.addEventListener("click", function () {
-    zgloszenia = zgloszenia.filter(
-      z => z.id !== zgloszenie.id
-    );
-
-    Storage.usun(zgloszenie.id);
-
-    renderujZgloszenia();
-    liczbaZgloszen();
-  });
-
-  noweZgloszenie.appendChild(status);
-  noweZgloszenie.appendChild(btnDelete);
-
-  return noweZgloszenie;
-}
-
-// wyświetlanie wszystkich zgłoszeń
-function renderujZgloszenia() {
-  lista.innerHTML = "";
-
-  zgloszenia.forEach(zgloszenie => {
-    const element = utworzElement(zgloszenie);
-    lista.appendChild(element);
-  });
-
-  filtrujZgloszenia();
-}
-
-// liczba zgłoszeń
-function liczbaZgloszen() {
-  window.zgloszenia = zgloszenia;
-
-  const liczba = zgloszenia.length;
-  aktywneLiczba = 0;
-
-  zgloszenia.forEach(zgloszenie => {
-    if (
-      zgloszenie.status == "new" ||
-      zgloszenie.status == "doing"
-    ) {
-      aktywneLiczba++;
-    }
-  });
-
-  document.getElementById("all_ctr-zgloszenia-js")
-    .textContent = liczba;
-
-  document.getElementById("active_ctr-zgloszenia-js")
-    .textContent = aktywneLiczba;
-
-  renderujZgloszenia();
-}
-
-// filtrowanie
-function filtrujZgloszenia() {
-  let widoczne = 0;
+const filtrujZgloszenia = () => {
   document.getElementById("pusta-lista")?.remove();
+  document.getElementById("brak-wynikow")?.remove();
 
-  const komunikat = document.getElementById("brak-wynikow");
+  let widoczne = 0;
 
-  if (komunikat) {
-    komunikat.remove();
-  }
+  for (const zgloszenie of zgloszenia) {
+    const element = lista.querySelector(`li[data-id="${zgloszenie.id}"]`);
+    if (!element) continue;
 
-  zgloszenia.forEach(zgloszenie => {
-    const element = lista.querySelector(
-      `li[data-id="${zgloszenie.id}"]`
-    );
+    const pasujeStatus = filtrStatus === "all" || zgloszenie.status === filtrStatus;
+    const pasujePriorytet = filtrPriorytet === "all" || zgloszenie.priorytet === filtrPriorytet;
 
-    if (!element) return;
-
-    const filtrstatus =
-      statusFiltra == "all" ||
-      zgloszenie.status == statusFiltra;
-
-    const filtrpriorytet =
-      priorytetFiltra == "all" ||
-      zgloszenie.priorytet == priorytetFiltra;
-
-    if (filtrstatus && filtrpriorytet) {
+    if (pasujeStatus && pasujePriorytet) {
       element.style.display = "";
       widoczne++;
     } else {
       element.style.display = "none";
     }
-  });
-
-  if (widoczne == 0 && zgloszenia.length > 0) {
-    const tekst = document.createElement("li");
-
-    tekst.id = "brak-wynikow";
-    tekst.textContent = "Brak pasujących zgłoszeń";
-
-    lista.appendChild(tekst);
   }
 
-  if (zgloszenia.length == 0) {
-    const tekst = document.createElement("li");
-
-    tekst.id = "pusta-lista";
-    tekst.textContent = "Pusta lista";
-
-    lista.appendChild(tekst);
+  if (zgloszenia.length === 0) {
+    const komunikat = document.createElement("li");
+    komunikat.id = "pusta-lista";
+    komunikat.textContent = "Pusta lista";
+    lista.appendChild(komunikat);
+    return;
   }
-}
 
-// dodawanie zgłoszenia
-document
-  .getElementById("form-zgloszenia-JS")
-  .addEventListener("submit", function (event) {
-    event.preventDefault();
-
-    const tytul = document.getElementById("form-title")
-      .value.trim();
-    if (!Number.isSafeInteger(tablicaID)) tablicaID = 1;
-    while (zgloszenia.some(z => z.id === tablicaID)) tablicaID++;
-
-    const zgloszenie = {
-      id: tablicaID,
-      tytul: tytul,
-      opis: document.getElementById("form-description")
-        .value.trim(),
-      priorytet: document.getElementById("form-priority")
-        .value,
-      status: "new"
-    };
-
-    // sprawdzanie czy tytuł już istnieje
-    if (zgloszenia.some(z => z.tytul.trim().toLowerCase() === tytul.toLowerCase())) {
-      alert("Nie mogą być dwa takie same zgłoszenia");
-      return;
-    }
-
-    // dodanie do tablicy
-    zgloszenia.push(zgloszenie);
-
-    // zapis do LocalStorage
-    Storage.dodaj(zgloszenie);
-
-    // zwiększenie ID
-    tablicaID++;
-
-    // odświeżenie listy
-    renderujZgloszenia();
-    liczbaZgloszen();
-
-    // czyszczenie formularza
-    document.getElementById("form-title").value = "";
-    document.getElementById("form-description").value = "";
-  });
-
-// filtrowanie formularzem
-document
-  .getElementById("filter-zgloszenia")
-  .addEventListener("submit", function (event) {
-    event.preventDefault();
-
-    statusFiltra = document.getElementById("filter-status").value;
-    priorytetFiltra = document.getElementById("filter-priority").value;
-
-    filtrujZgloszenia();
-  });
-
-
-window.ustawZgloszenia = (noweDane) => {
-  zgloszenia = noweDane;
-
-  const maxID = zgloszenia.reduce((max, z) => Math.max(max, z.id), 0);
-  tablicaID = maxID + 1;
-
-  liczbaZgloszen();
-  return Storage.zapisz(zgloszenia, tablicaID);
+  if (widoczne === 0) {
+    const komunikat = document.createElement("li");
+    komunikat.id = "brak-wynikow";
+    komunikat.textContent = "Brak pasujących zgłoszeń";
+    lista.appendChild(komunikat);
+  }
 };
 
-// uruchomienie po wejściu na stronę
-liczbaZgloszen();
+const utworzElementZgloszenia = (zgloszenie) => {
+  const element = document.createElement("li");
+  element.dataset.id = String(zgloszenie.id);
+  element.classList.add("list-element-li");
+  element.textContent =
+    `Tytuł: ${zgloszenie.tytul}. Opis: ${zgloszenie.opis} | Priorytet: ${zgloszenie.priorytet} `;
+
+  const selectStatus = document.createElement("select");
+  selectStatus.setAttribute("aria-label", `Status zgłoszenia ${zgloszenie.id}`);
+
+  for (const opcja of STATUS_OPCJE) {
+    const opt = document.createElement("option");
+    opt.value = opcja.value;
+    opt.textContent = opcja.tekst;
+    selectStatus.appendChild(opt);
+  }
+
+  selectStatus.value = zgloszenie.status;
+
+  selectStatus.addEventListener("change", () => {
+    zgloszenie.status = selectStatus.value;
+    aktualizujLiczniki();
+    filtrujZgloszenia();
+    Storage.zapisz(zgloszenia);
+  });
+
+  const btnUsun = document.createElement("button");
+  btnUsun.type = "button";
+  btnUsun.textContent = "Usuń";
+
+  btnUsun.addEventListener("click", () => {
+    zgloszenia = zgloszenia.filter((z) => z.id !== zgloszenie.id);
+    renderujZgloszenia();
+    Storage.zapisz(zgloszenia);
+  });
+
+  element.appendChild(selectStatus);
+  element.appendChild(btnUsun);
+
+  return element;
+};
+
+const renderujZgloszenia = () => {
+  lista.innerHTML = "";
+
+  for (const zgloszenie of zgloszenia) {
+    lista.appendChild(utworzElementZgloszenia(zgloszenie));
+  }
+
+  filtrujZgloszenia();
+  aktualizujLiczniki();
+};
+
+const ustawZgloszenia = (noweDane) => {
+  zgloszenia = noweDane;
+  nastepneID = obliczNastepneID(zgloszenia);
+  renderujZgloszenia();
+  return Storage.zapisz(zgloszenia, nastepneID);
+};
+
+formularzDodawania.addEventListener("submit", (event) => {
+  event.preventDefault();
+
+  const tytul = poleTytul.value.trim();
+  const opis = poleOpis.value.trim();
+
+  if (tytul.length < 10 || tytul.length > 100) {
+    alert("Tytuł musi mieć od 10 do 100 znaków.");
+    return;
+  }
+
+  if (opis.length > 255) {
+    alert("Opis może mieć maksymalnie 255 znaków.");
+    return;
+  }
+
+  const czyDuplikat = zgloszenia.some(
+    (z) => z.tytul.trim().toLowerCase() === tytul.toLowerCase()
+  );
+
+  if (czyDuplikat) {
+    alert("Nie mogą być dwa takie same zgłoszenia.");
+    return;
+  }
+
+  while (zgloszenia.some((z) => z.id === nastepneID)) {
+    nastepneID++;
+  }
+
+  const noweZgloszenie = {
+    id: nastepneID,
+    tytul,
+    opis,
+    priorytet: polePriorytet.value,
+    status: "new"
+  };
+
+  zgloszenia.push(noweZgloszenie);
+  nastepneID++;
+
+  renderujZgloszenia();
+  Storage.zapisz(zgloszenia, nastepneID);
+
+  poleTytul.value = "";
+  poleOpis.value = "";
+});
+
+formularzFiltrow.addEventListener("submit", (event) => {
+  event.preventDefault();
+  filtrStatus = filtrStatusSelect.value;
+  filtrPriorytet = filtrPriorytetSelect.value;
+  filtrujZgloszenia();
+});
+
+inicjalizujExport({ pobierzZgloszenia: () => zgloszenia });
+inicjalizujHttp({ pobierzZgloszenia: () => zgloszenia, ustawZgloszenia });
+inicjalizujImport({ ustawZgloszenia });
+
+renderujZgloszenia();

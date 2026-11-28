@@ -1,17 +1,15 @@
 import { walidujJSON } from "./walidacja.js";
 
-export const zatwierdzImport = (dane) => {
-
-  walidujJSON(dane);
+export const zatwierdzImport = async (dane, ustawZgloszenia) => {
+  const zwalidowane = walidujJSON(dane);
 
   const potwierdzenie = confirm(
-    `Znaleziono ${dane.length} zgłoszeń.\n\n` +
-    "Czy na pewno chcesz zastąpić aktualną listę?"
+    `Znaleziono ${zwalidowane.length} zgłoszeń.\n\nCzy na pewno chcesz zastąpić aktualną listę?`
   );
 
   if (!potwierdzenie) {
     return false;
   }
 
- return window.ustawZgloszenia(dane);
+  return ustawZgloszenia(zwalidowane);
 };
